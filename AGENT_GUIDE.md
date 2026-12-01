@@ -717,6 +717,7 @@ The `.agents/skills/` directory is large. When you're not coming in through a to
 | How does a tool actually work? | the tool's `usage_location` from the registry |
 | How should this pipeline stage behave? | `skills/pipelines/<pipeline>/...` |
 | What is the checkpoint/review policy? | `skills/meta/` |
+| Running in a Claude Code cloud container (agent proxy, allowlisted network)? | `skills/meta/cloud-session-runbook.md` — setup, credentials, network, verified fal prices, known traps |
 
 ## What Not To Do
 
