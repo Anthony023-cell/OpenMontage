@@ -104,7 +104,31 @@ still … --browser-executable=…`. Render: `video_compose` `operation=render`,
    (hero_title with `accentColor`), `tailPaddingSeconds`. `video_compose` `operation=render`,
    `profile=tiktok`, browser executable. ~6 min render.
 
-## 6. Ask fewer round-trips (gates stay binding)
+## 6. Lean mode (default — the user asked for less usage)
+
+Agent usage:
+- Trust this runbook instead of re-deriving it: don't re-read tool source, schemas or long
+  skills already summarized here; read only the director skill section for the current stage
+  (grep the headings, then `sed -n` the part you need).
+- Research: the pipeline minimum of searches (8–10), `standard` mode only; skip "extended".
+- Reuse scripts (`scripts/align_captions.py`, `scripts/fal_price.py`, the §5 recipes) instead of
+  writing long inline Python. Keep tool output short (`| tail`, `grep`).
+- Review visuals with ONE contact sheet per batch (ffmpeg `tile`/`hstack`), not one image read
+  per frame.
+- Check risky visuals with a single `remotion still` before a full render (e.g. title colors)
+  — a re-render costs ~6 min.
+- Short status messages; no restating plans the user already approved.
+
+User spend:
+- Quote live prices first (`scripts/fal_price.py`), offer the cheapest path that meets the
+  brief, and default to: Nano Banana (not Pro), Kling v2.1 standard or 5 s clips when the user
+  has no stated model, `generate_audio=False`, Pixabay before generated music, Piper or
+  ElevenLabs (~$0.01/line) for voice.
+- Sample once, then batch; regenerate cheap keyframes, never expensive clips, to fix framing.
+- vidIQ: transcript + metadata (10 credits) first; the 25-credit visual watch only when the
+  look matters.
+
+## 7. Ask fewer round-trips (gates stay binding)
 
 Gates are per-stage and binding — never skip them. But bundle each gate's questions into one
 message with a recommended default for each, so the user can answer "go with your picks".
