@@ -84,6 +84,14 @@ class KlingVideo(BaseTool):
                 "default": "16:9",
             },
             "image_url": {"type": "string", "description": "Reference image URL for image_to_video"},
+            "generate_audio": {
+                "type": "boolean",
+                "description": (
+                    "v3 only: request Kling native audio. fal defaults this to true and "
+                    "bills audio-on at a higher per-second rate; pass false when the "
+                    "edit supplies its own narration/music."
+                ),
+            },
             "output_path": {"type": "string"},
         },
     }
@@ -107,6 +115,11 @@ class KlingVideo(BaseTool):
     def estimate_cost(self, inputs: dict[str, Any]) -> float:
         variant = inputs.get("model_variant", "v3/standard")
         duration = int(inputs.get("duration", "5"))
+        if variant.startswith("v3"):
+            # fal v3/standard bills per second: $0.084 audio off, $0.126 audio on
+            # (fal's default is audio on).
+            per_second = 0.084 if inputs.get("generate_audio") is False else 0.126
+            return round(per_second * duration, 3)
         if "master" in variant:
             return 0.30 * (duration / 5)
         if "pro" in variant:
@@ -139,7 +152,12 @@ class KlingVideo(BaseTool):
         if inputs.get("aspect_ratio"):
             payload["aspect_ratio"] = inputs["aspect_ratio"]
         if operation == "image_to_video" and inputs.get("image_url"):
-            payload["image_url"] = inputs["image_url"]
+            # fal's v3 image-to-video endpoint requires `start_image_url`;
+            # v2.1 endpoints take `image_url`.
+            image_key = "start_image_url" if variant.startswith("v3") else "image_url"
+            payload[image_key] = inputs["image_url"]
+        if variant.startswith("v3") and inputs.get("generate_audio") is not None:
+            payload["generate_audio"] = bool(inputs["generate_audio"])
 
         headers = {
             "Authorization": f"Key {api_key}",
@@ -187,7 +205,16 @@ class KlingVideo(BaseTool):
             output_path.write_bytes(video_response.content)
 
         except Exception as e:
-            return ToolResult(success=False, error=f"Kling video generation failed: {e}")
+            # Surface fal's response body (e.g. "User is locked. Reason: Exhausted
+            # balance") — the bare HTTPError hides the actionable reason.
+            detail = ""
+            resp = getattr(e, "response", None)
+            if resp is not None:
+                try:
+                    detail = f" — {resp.text[:300]}"
+                except Exception:
+                    detail = ""
+            return ToolResult(success=False, error=f"Kling video generation failed: {e}{detail}")
 
         from tools.video._shared import probe_output
 
