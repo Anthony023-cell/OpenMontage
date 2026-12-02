@@ -114,7 +114,7 @@ Reference images: `projects/nasa-refs/refs/` (people removed). **Check each imag
    (log `approval_policy`).
 2. `scripts/short_assets.py <id> --music-query "..." [--say Word=Spoken]`
 3. `python scripts/scaffold_atelier_project.py <id>`; write `art-direction.md` and
-   `Composition.tsx` (copy the previous story's file as the mechanics base: Stars, Label,
+   `Composition.tsx` (copy `scripts/templates/atelier_short_9x16.tsx` as the mechanics base: Stars, Label,
    Captions, MusicBed, narration at `volume={0.85}`; replace the six scene components).
 4. One `remotion still` per scene → one contact sheet → fix → assets gate.
 5. `scripts/render_short.py <id>` (render + LUFS/peak + transcript + frames + reports).
