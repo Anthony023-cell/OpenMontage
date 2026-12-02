@@ -104,6 +104,22 @@ still … --browser-executable=…`. Render: `video_compose` `operation=render`,
    (hero_title with `accentColor`), `tailPaddingSeconds`. `video_compose` `operation=render`,
    `profile=tiktok`, browser executable. ~6 min render.
 
+### C. NASA news shorts series (Voyager, Teghaza; ~$0.06 each, ~1 min render)
+`animated-explainer` pipeline, 9:16, Remotion atelier, Brian (ElevenLabs via fal), Pixabay ambient.
+Reference images: `projects/nasa-refs/refs/` (people removed). **Check each image's credit**
+— NASA/JPL-Caltech is fine; photographer/museum credits (e.g. Teghaza whole-rock photo,
+© Darryl Pitt) are not; draw the subject in code instead.
+1. Research (pipeline minimum, standard mode) → proposal (3 concepts, defaults stated) →
+   script with an "On screen" column; user may approve the shot plan with the script
+   (log `approval_policy`).
+2. `scripts/short_assets.py <id> --music-query "..." [--say Word=Spoken]`
+3. `python scripts/scaffold_atelier_project.py <id>`; write `art-direction.md` and
+   `Composition.tsx` (copy the previous story's file as the mechanics base: Stars, Label,
+   Captions, MusicBed, narration at `volume={0.85}`; replace the six scene components).
+4. One `remotion still` per scene → one contact sheet → fix → assets gate.
+5. `scripts/render_short.py <id>` (render + LUFS/peak + transcript + frames + reports).
+Start each story in a **fresh session** to keep context small.
+
 ## 6. Lean mode (default — the user asked for less usage)
 
 Agent usage:

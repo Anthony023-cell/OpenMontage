@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Narration + music + captions + props for a narrated 9:16 atelier short, in one command.
+
+After the script and scene plan are approved:
+
+    HF_HUB_DISABLE_XET=1 .venv/bin/python scripts/short_assets.py <project_id> \
+        --music-query "mysterious ambient desert" [--voice Brian] [--say Teghaza=Teg-HAH-zah]
+
+Does: ElevenLabs (via fal) per script section into public/narration/ (one resubmit on
+a 403), Pixabay track into public/music/ambient.mp3, word captions with the script's
+exact words (scripts/align_captions.py), and artifacts/props.json with one scene per
+section (lead 0.8 s, gap 0.45 s, tail 2 s), narration offsets and music volume set
+~11 dB under the voice. Then scaffold + author Composition.tsx, render stills, and
+run scripts/render_short.py.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def _dur(p: Path) -> float:
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)]))
+
+
+def _lufs(p: Path) -> float:
+    err = subprocess.run(["ffmpeg", "-v", "info", "-i", str(p), "-t", "60", "-af", "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    return float(re.findall(r"^\s+I:\s+(-?[\d.]+) LUFS", err, re.M)[-1])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project_id")
+    ap.add_argument("--music-query", required=True)
+    ap.add_argument("--voice", default="Brian")
+    ap.add_argument("--say", action="append", default=[], help="pronunciation swap WORD=SPOKEN (narration only)")
+    a = ap.parse_args()
+
+    from tools.tool_registry import registry
+
+    registry.discover()
+    P = ROOT / "projects" / a.project_id
+    pub = P / "public"
+    (pub / "narration").mkdir(parents=True, exist_ok=True)
+    (pub / "music").mkdir(parents=True, exist_ok=True)
+    script = json.load(open(P / "artifacts/script.json"))
+    swaps = dict(s.split("=", 1) for s in a.say)
+
+    tts = registry._tools["fal_elevenlabs_tts"]
+    durs: dict[str, float] = {}
+    for sec in script["sections"]:
+        text = sec["text"]
+        for k, v in swaps.items():
+            text = text.replace(k, v)
+        out = pub / "narration" / f"{sec['id']}.mp3"
+        args = {"text": text, "voice": a.voice, "model_id": "eleven-v3", "stability": 0.5, "similarity_boost": 0.8,
+                "style": 0.35, "speed": 0.95, "output_path": str(out)}
+        r = tts.execute(args)
+        if not r.success and "403" in (r.error or ""):
+            r = tts.execute(args)  # intermittent proxy 403; refused submits are not billed
+        if not r.success:
+            print(f"error: narration {sec['id']}: {r.error}", file=sys.stderr)
+            return 1
+        durs[sec["id"]] = _dur(out)
+    json.dump(durs, open(pub / "narration/durations.json", "w"))
+
+    music = pub / "music/ambient.mp3"
+    m = registry._tools["pixabay_music"].execute({"query": a.music_query, "min_duration": 60, "max_duration": 300, "output_path": str(music)})
+    if not m.success:
+        print(f"error: music: {m.error}", file=sys.stderr)
+        return 1
+    voice_lufs = _lufs(pub / "narration" / f"{script['sections'][0]['id']}.mp3")
+    vol = round(min(0.5, 10 ** ((voice_lufs - 11 - _lufs(music)) / 20)), 3)
+
+    ids = [s["id"] for s in script["sections"]]
+    off, t = {}, 0.8
+    for k in ids:
+        off[k] = round(t, 2)
+        t += durs[k] + 0.45
+    caps_path = P / "assets/captions/captions.json"
+    subprocess.check_call([sys.executable, str(ROOT / "scripts/align_captions.py"), "--script", str(P / "artifacts/script.json"),
+                           "--audio-dir", str(pub / "narration"), "--offsets", json.dumps(off), "--out", str(caps_path)], cwd=ROOT)
+    total = round(off[ids[-1]] + durs[ids[-1]] + 2.0, 2)
+    scenes = [{"id": f"scene-{i+1}", "start": 0 if i == 0 else round(off[k] - 0.25, 2),
+               "end": total if i == len(ids) - 1 else round(off[ids[i + 1]] - 0.25, 2)} for i, k in enumerate(ids)]
+    props_path = P / "artifacts/props.json"
+    props = json.load(open(props_path)) if props_path.exists() else {}
+    props.update({"fps": 30, "durationSeconds": total, "narration": [{"src": f"narration/{k}.mp3", "start": off[k]} for k in ids],
+                  "music": {"src": "music/ambient.mp3", "volume": vol}, "scenes": scenes, "captions": json.load(open(caps_path))})
+    json.dump(props, open(props_path, "w"), indent=1)
+    d = m.data or {}
+    print(f"speech {sum(durs.values()):.1f}s | total {total}s | music \"{d.get('track_title')}\" by {d.get('artist')} vol {vol} | "
+          f"narration chars {sum(len(s['text']) for s in script['sections'])} (~${sum(len(s['text']) for s in script['sections'])/1e4:.3f})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
