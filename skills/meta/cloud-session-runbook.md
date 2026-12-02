@@ -112,7 +112,7 @@ Reference images: `projects/nasa-refs/refs/` (people removed). **Check each imag
 1. Research (pipeline minimum, standard mode) → proposal (3 concepts, defaults stated) →
    script with an "On screen" column; user may approve the shot plan with the script
    (log `approval_policy`).
-2. `scripts/short_assets.py <id> --music-query "..." [--say Word=Spoken]`
+2. `scripts/short_assets.py <id> --music-query "..." [--say Word=Spoken]` (skips music any other project already uses; `--allow-repeat` to disable)
 3. `python scripts/scaffold_atelier_project.py <id>`; write `art-direction.md` and
    `Composition.tsx` (copy `scripts/templates/atelier_short_9x16.tsx` as the mechanics base: Stars, Label,
    Captions, MusicBed, narration at `volume={0.85}`; replace the six scene components).

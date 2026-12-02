@@ -97,6 +97,13 @@ class PixabayMusic(BaseTool):
                 "type": "string",
                 "description": "File path to save the downloaded MP3",
             },
+            "exclude_titles": {
+                "type": "array",
+                "items": {"type": "string"},
+                "default": [],
+                "description": "Track titles to skip (case-insensitive), e.g. tracks already used "
+                               "elsewhere in a series. Fails if every result is excluded.",
+            },
         },
     }
 
@@ -104,7 +111,7 @@ class PixabayMusic(BaseTool):
         cpu_cores=1, ram_mb=256, vram_mb=0, disk_mb=50, network_required=True
     )
     retry_policy = RetryPolicy(max_retries=2, retryable_errors=["timeout"])
-    idempotency_key_fields = ["query", "min_duration", "max_duration"]
+    idempotency_key_fields = ["query", "min_duration", "max_duration", "exclude_titles"]
     side_effects = ["writes audio file to output_path", "scrapes Pixabay website"]
     user_visible_verification = [
         "Listen to downloaded track for mood and quality",
@@ -153,7 +160,20 @@ class PixabayMusic(BaseTool):
                     duration_seconds=round(time.time() - start, 2),
                 )
 
-            # Step 2: Filter by duration
+            # Step 2: Drop excluded titles (e.g. tracks already used in a series)
+            excluded = {t.strip().lower() for t in inputs.get("exclude_titles") or [] if t and t.strip()}
+            if excluded:
+                total = len(tracks)
+                tracks = [t for t in tracks if str(t.get("title", "")).strip().lower() not in excluded]
+                if not tracks:
+                    return ToolResult(
+                        success=False,
+                        error=f"All {total} Pixabay results for {inputs['query']!r} are excluded; try another query",
+                        data={"query": inputs["query"], "results_found": total, "excluded": sorted(excluded)},
+                        duration_seconds=round(time.time() - start, 2),
+                    )
+
+            # Step 3: Filter by duration
             min_dur = inputs.get("min_duration", 30)
             max_dur = inputs.get("max_duration", 120)
             filtered = [
@@ -166,10 +186,10 @@ class PixabayMusic(BaseTool):
             if not filtered:
                 filtered = tracks
 
-            # Step 3: Pick the first matching track
+            # Step 4: Pick the first matching track
             track = filtered[0]
 
-            # Step 4: Download the audio
+            # Step 5: Download the audio
             output_path = self._download(track, inputs)
 
         except Exception as e:

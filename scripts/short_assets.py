@@ -7,7 +7,8 @@ After the script and scene plan are approved:
         --music-query "mysterious ambient desert" [--voice Brian] [--say Teghaza=Teg-HAH-zah]
 
 Does: ElevenLabs (via fal) per script section into public/narration/ (one resubmit on
-a 403), Pixabay track into public/music/ambient.mp3, word captions with the script's
+a 403), a Pixabay track into public/music/ambient.mp3 (skipping any track another project in
+projects/ already uses; --allow-repeat to disable), word captions with the script's
 exact words (scripts/align_captions.py), and artifacts/props.json with one scene per
 section (lead 0.8 s, gap 0.45 s, tail 2 s), narration offsets and music volume set
 ~11 dB under the voice. Then scaffold + author Composition.tsx, render stills, and
@@ -37,12 +38,35 @@ def _lufs(p: Path) -> float:
     return float(re.findall(r"^\s+I:\s+(-?[\d.]+) LUFS", err, re.M)[-1])
 
 
+def _used_music_titles(project_id: str) -> set[str]:
+    """Music titles already used by other projects (props.json music.title, else the on-screen credit)."""
+    used = set()
+    for props in (ROOT / "projects").glob("*/artifacts/props.json"):
+        if props.parent.parent.name == project_id:
+            continue
+        try:
+            mus = json.load(open(props)).get("music") or {}
+        except (OSError, ValueError):
+            continue
+        title = mus.get("title") or (re.findall(r'"([^"]+)"', mus.get("credit") or "") or [None])[0]
+        if title:
+            used.add(title.strip().lower())
+    return used
+
+
+def _query_variants(q: str) -> list[str]:
+    """The user's query first, then broader neighbours, so an excluded top hit doesn't end the search."""
+    return [q] + [f"{q} {w}" for w in ("cinematic", "instrumental", "calm")]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project_id")
     ap.add_argument("--music-query", required=True)
     ap.add_argument("--voice", default="Brian")
     ap.add_argument("--say", action="append", default=[], help="pronunciation swap WORD=SPOKEN (narration only)")
+    ap.add_argument("--allow-repeat", action="store_true",
+                    help="allow a music track already used by another project in projects/ (default: skip it)")
     a = ap.parse_args()
 
     from tools.tool_registry import registry
@@ -74,9 +98,16 @@ def main() -> int:
     json.dump(durs, open(pub / "narration/durations.json", "w"))
 
     music = pub / "music/ambient.mp3"
-    m = registry._tools["pixabay_music"].execute({"query": a.music_query, "min_duration": 60, "max_duration": 300, "output_path": str(music)})
-    if not m.success:
-        print(f"error: music: {m.error}", file=sys.stderr)
+    used = set() if a.allow_repeat else _used_music_titles(a.project_id)
+    m = None
+    for q in _query_variants(a.music_query):
+        m = registry._tools["pixabay_music"].execute({"query": q, "min_duration": 60, "max_duration": 300,
+                                                       "output_path": str(music), "exclude_titles": sorted(used)})
+        if m.success:
+            break
+        print(f"music: {q!r}: {m.error}", file=sys.stderr)
+    if not m or not m.success:
+        print(f"error: music: no unused track found (used: {sorted(used)}); try another --music-query or --allow-repeat", file=sys.stderr)
         return 1
     voice_lufs = _lufs(pub / "narration" / f"{script['sections'][0]['id']}.mp3")
     vol = round(min(0.5, 10 ** ((voice_lufs - 11 - _lufs(music)) / 20)), 3)
@@ -95,7 +126,8 @@ def main() -> int:
     props_path = P / "artifacts/props.json"
     props = json.load(open(props_path)) if props_path.exists() else {}
     props.update({"fps": 30, "durationSeconds": total, "narration": [{"src": f"narration/{k}.mp3", "start": off[k]} for k in ids],
-                  "music": {"src": "music/ambient.mp3", "volume": vol}, "scenes": scenes, "captions": json.load(open(caps_path))})
+                  "music": {"src": "music/ambient.mp3", "volume": vol, "title": (m.data or {}).get("track_title"),
+                            "artist": (m.data or {}).get("artist")}, "scenes": scenes, "captions": json.load(open(caps_path))})
     json.dump(props, open(props_path, "w"), indent=1)
     d = m.data or {}
     print(f"speech {sum(durs.values()):.1f}s | total {total}s | music \"{d.get('track_title')}\" by {d.get('artist')} vol {vol} | "
