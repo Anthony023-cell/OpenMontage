@@ -1,6 +1,7 @@
 """Close the assets gate, write edit_decisions, render an atelier 9:16 short, verify (LUFS/peak, transcript vs script, frames) and write render_report + final_review.
 
 Usage (repo root): HF_HUB_DISABLE_XET=1 .venv/bin/python scripts/render_short.py <project_id>
+Usage: render_short.py <id> [--verify-only [--render-seconds N]]
 Expects projects/<id>/{Root.tsx,index.tsx,art-direction.md,public/} and artifacts/{asset_manifest,props,proposal_packet,script}.json.
 """
 import json, os, re, subprocess, sys, time, difflib
@@ -10,7 +11,7 @@ import jsonschema
 from lib.checkpoint import write_checkpoint, PROJECTS_DIR
 from tools.tool_registry import registry
 registry.discover()
-I = sys.argv[1]; P = Path(f"projects/{I}").resolve(); A = P / "artifacts"; X = "animated-explainer"
+I = sys.argv[1]; VERIFY_ONLY = "--verify-only" in sys.argv[2:]; P = Path(f"projects/{I}").resolve(); A = P / "artifacts"; X = "animated-explainer"
 cid = [l.split('"')[1] for l in open(P / "Root.tsx") if 'id="' in l][0]
 m = json.load(open(A / "asset_manifest.json")); props = json.load(open(A / "props.json")); cost = m["total_cost_usd"]
 C = {"total_spent_usd": cost, "budget_remaining_usd": round(1 - cost, 3)}
@@ -25,16 +26,21 @@ ed = {"version": "1.0", "cuts": cuts, "render_runtime": "remotion", "composition
 jsonschema.validate(ed, json.load(open("schemas/artifacts/edit_decisions.schema.json"))); json.dump(ed, open(A / "edit_decisions.json", "w"), indent=1)
 write_checkpoint(PROJECTS_DIR, I, "edit", "completed", {"edit_decisions": ed}, pipeline_type=X, cost_snapshot=C)
 out = P / "renders/final.mp4"; out.parent.mkdir(exist_ok=True); t0 = time.time()
-r = registry._tools["video_compose"].execute({"operation": "render", "output_path": str(out), "edit_decisions": ed, "proposal_packet": json.load(open(A / "proposal_packet.json")),
+if VERIFY_ONLY:  # re-run checks on an existing render (e.g. after a verify step failed)
+    if not out.is_file(): sys.exit(f"--verify-only: {out} not found")
+    secs = int(sys.argv[sys.argv.index("--render-seconds") + 1]) if "--render-seconds" in sys.argv else 0
+else:
+  r = registry._tools["video_compose"].execute({"operation": "render", "output_path": str(out), "edit_decisions": ed, "proposal_packet": json.load(open(A / "proposal_packet.json")),
     "remotion_browser_executable": "/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell"})
-secs = round(time.time() - t0); print("render", r.success, secs, "s", r.error or "")
-if not r.success: sys.exit(1)
+  secs = round(time.time() - t0); print("render", r.success, secs, "s", r.error or "")
+  if not r.success: sys.exit(1)
 dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)]))
 lo = subprocess.run(["ffmpeg", "-v", "info", "-i", str(out), "-af", "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True).stderr
 I_lufs = float(re.findall(r"^\s+I:\s+(-?[\d.]+) LUFS", lo, re.M)[-1]); peak = float(re.findall(r"^\s+Peak:\s+(-?[\d.]+) dBFS", lo, re.M)[-1])
 mids = [round((s["start"] + s["end"]) / 2, 2) for s in props["scenes"]]
 registry._tools["frame_sampler"].execute({"input_path": str(out), "strategy": "timestamps", "timestamps": mids, "output_dir": str(P / "renders/review_frames"), "format": "png"})
 tr = registry._tools["transcriber"].execute({"input_path": str(out), "model_size": "base", "language": "en", "output_dir": str(P / "renders/review_transcript")})
+if not tr.success: sys.exit(f"transcript check failed: {tr.error}")
 w = [x["word"] for s in tr.data["segments"] for x in s.get("words", [])]; nz = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())
 sw = [nz(x) for s in json.load(open(A / "script.json"))["sections"] for x in s["text"].split()]
 sim = difflib.SequenceMatcher(None, sw, [nz(x) for x in w], autojunk=False).ratio()
