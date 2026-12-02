@@ -33,3 +33,19 @@ def test_query_variants_start_with_users_query():
     sa = _load()
     v = sa._query_variants("dark ambient")
     assert v[0] == "dark ambient" and len(v) == 4 and len(set(v)) == 4
+
+
+def test_reuse_music_copies_track_and_reads_credit(tmp_path, monkeypatch):
+    sa = _load()
+    monkeypatch.setattr(sa, "ROOT", tmp_path)
+    _props(tmp_path, "short", {"credit": 'MUSIC: "COSMIC" BY APALONBEATS (PIXABAY)'})
+    (tmp_path / "projects/short/public/music").mkdir(parents=True)
+    (tmp_path / "projects/short/public/music/ambient.mp3").write_bytes(b"mp3")
+    dest = tmp_path / "out.mp3"
+    assert sa._reuse_music("short", dest) == {"track_title": "COSMIC", "artist": "APALONBEATS"}
+    assert dest.read_bytes() == b"mp3"
+
+
+def test_credit_format():
+    sa = _load()
+    assert sa._credit("Piano Ambient", "VelarioMusic") == 'MUSIC: "PIANO AMBIENT" BY VELARIOMUSIC (PIXABAY)'
