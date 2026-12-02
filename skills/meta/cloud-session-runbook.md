@@ -116,7 +116,7 @@ Reference images: `projects/nasa-refs/refs/` (people removed). **Check each imag
 3. `python scripts/scaffold_atelier_project.py <id>`; write `art-direction.md` and
    `Composition.tsx` (copy `scripts/templates/atelier_short_9x16.tsx` as the mechanics base: Stars, Label,
    Captions, MusicBed, narration at `volume={0.85}`; replace the six scene components).
-4. One `remotion still` per scene → one contact sheet → fix → assets gate.
+4. `python scripts/atelier_snapshots.py <id> --composition-id <Id>` (auto-uses the container browser) → one contact sheet → fix → assets gate.
 5. `scripts/render_short.py <id>` (render + LUFS/peak + transcript + frames + reports).
 Start each story in a **fresh session** to keep context small.
 

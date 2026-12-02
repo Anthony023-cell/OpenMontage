@@ -1216,6 +1216,11 @@ class VideoCompose(BaseTool):
                 # Some Windows junctions need rmdir
                 import subprocess as _sp
                 _sp.run(["cmd", "/c", "rmdir", str(staging_dir)], check=True)
+            # Webpack's persistent cache remembers the symlink's REAL path, so the
+            # next bundle still resolves imports from the repo-root project dir
+            # ("Can't resolve '@remotion/media'") even though the staged copy is
+            # correct. Drop the cache so it rebuilds from the staged files.
+            shutil.rmtree(composer_dir / "node_modules" / ".cache" / "webpack", ignore_errors=True)
 
         staging_dir.mkdir(parents=True, exist_ok=True)
 

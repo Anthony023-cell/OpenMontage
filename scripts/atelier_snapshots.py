@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,21 @@ def _load(path: Path) -> dict:
         return {}
 
 
+# Pre-installed headless shell in Claude Code cloud containers (see skills/meta/cloud-session-runbook.md §3).
+CLOUD_BROWSER = Path("/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell")
+
+
+def _browser_executable(explicit: str | None) -> str | None:
+    """Explicit flag > $REMOTION_BROWSER_EXECUTABLE > cloud-container browser > None (Remotion downloads)."""
+    cand = explicit or os.environ.get("REMOTION_BROWSER_EXECUTABLE")
+    if cand:
+        path = Path(cand).expanduser().resolve()
+        if not path.is_file():
+            raise SystemExit(f"error: browser executable not found: {path}")
+        return str(path)
+    return str(CLOUD_BROWSER) if CLOUD_BROWSER.is_file() else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("slug", help="project slug under projects/")
@@ -46,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--public-dir", help="public dir (default projects/<slug>/public)")
     ap.add_argument("--fps", type=int, default=None, help="frames per second (default from props or 30)")
     ap.add_argument("--only", nargs="*", help="only these scene ids")
+    ap.add_argument("--browser-executable",
+                    help="Chrome/headless-shell binary for Remotion (default: $REMOTION_BROWSER_EXECUTABLE, "
+                         "else the pre-installed cloud-container browser if present). Without one Remotion "
+                         "downloads its own from remotion.media, which sandboxed sessions can't reach.")
     args = ap.parse_args(argv)
 
     proj = REPO_ROOT / "projects" / args.slug
@@ -81,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     from tools.video.video_compose import VideoCompose  # noqa: E402
     staged_entry = VideoCompose()._stage_atelier_project(entry, COMPOSER_DIR)
 
+    browser = _browser_executable(args.browser_executable)
+
     snap_dir = proj / "snapshots"
     snap_dir.mkdir(exist_ok=True)
 
@@ -102,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
             f"--props={props_path.resolve()}",
             f"--public-dir={public_dir.resolve()}",
         ]
+        if browser:
+            cmd.append(f"--browser-executable={browser}")
         try:
             subprocess.run(cmd, cwd=COMPOSER_DIR, check=True, capture_output=True, text=True, timeout=600)
             ok += 1
